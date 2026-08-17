@@ -16,8 +16,22 @@ from ..config import Settings
 from ..models import ExtractedFact, MemoryItem
 
 
-async def _init_connection(conn: asyncpg.Connection) -> None:
-    await register_vector(conn)
+def _make_init(ef_search: int):
+    async def _init_connection(conn: asyncpg.Connection) -> None:
+        await register_vector(conn)
+        # HNSW is an *approximate* index. ``vector_search`` filters by user_id,
+        # and pgvector applies that filter to the ef_search candidate window, so
+        # too small a window can drop a user's own neighbours before they are
+        # ever considered. Widen the window, and enable iterative scan (pgvector
+        # >= 0.8) so filtered queries keep pulling candidates until LIMIT is met.
+        await conn.execute(f"SET hnsw.ef_search = {int(ef_search)}")
+        try:
+            await conn.execute("SET hnsw.iterative_scan = 'relaxed_order'")
+        except asyncpg.PostgresError:
+            # Older pgvector without iterative scan: ef_search alone still helps.
+            pass
+
+    return _init_connection
 
 
 class PostgresMemoryStore:
@@ -30,7 +44,7 @@ class PostgresMemoryStore:
     async def connect(cls, settings: Settings) -> "PostgresMemoryStore":
         """Create a connection pool with pgvector registered."""
         pool = await asyncpg.create_pool(
-            settings.database_url, init=_init_connection
+            settings.database_url, init=_make_init(settings.hnsw_ef_search)
         )
         return cls(pool)
 
@@ -65,6 +79,26 @@ class PostgresMemoryStore:
             rows,
         )
 
+    async def delete_user(self, user_id: str) -> int:
+        """Erase every memory for ``user_id`` (GDPR/CCPA "forget me").
+
+        Returns the number of rows removed. Enqueued-but-unprocessed jobs are the
+        queue's concern; see ``Memory.forget`` which purges both.
+        """
+        result = await self._pool.execute(
+            "DELETE FROM memories WHERE user_id = $1", user_id
+        )
+        return _rowcount(result)
+
+    async def delete_memory(self, user_id: str, memory_id: int) -> int:
+        """Delete a single memory, scoped to its owner. Returns rows removed."""
+        result = await self._pool.execute(
+            "DELETE FROM memories WHERE user_id = $1 AND id = $2",
+            user_id,
+            memory_id,
+        )
+        return _rowcount(result)
+
     async def vector_search(
         self, user_id: str, query_embedding: Sequence[float], limit: int
     ) -> list[MemoryItem]:
@@ -91,6 +125,14 @@ class PostgresMemoryStore:
             )
             for row in rows
         ]
+
+
+def _rowcount(command_tag: str) -> int:
+    """Parse asyncpg's ``execute`` tag (e.g. ``"DELETE 3"``) into a row count."""
+    try:
+        return int(command_tag.rsplit(" ", 1)[-1])
+    except (ValueError, AttributeError):
+        return 0
 
 
 def _load_metadata(value: object) -> dict:

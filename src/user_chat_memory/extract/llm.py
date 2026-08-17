@@ -44,9 +44,13 @@ class LLMExtractor:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "LLMExtractor":
+        # Extraction runs on the background worker, so its timeout can be looser
+        # than the embedder's; still bounded so a hung call can't pin a worker.
         client = AsyncOpenAI(
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url,
+            timeout=settings.extract_timeout_s,
+            max_retries=settings.openai_max_retries,
         )
         return cls(client, model=settings.extraction_model)
 

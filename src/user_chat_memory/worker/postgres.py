@@ -109,6 +109,20 @@ class PostgresTaskQueue:
         # Wake a worker now; workers also poll, so a lost notify only adds latency.
         await self._pool.execute(f"NOTIFY {_CHANNEL}")
 
+    async def purge_user(self, user_id: str) -> int:
+        """Drop this user's not-yet-processed jobs (part of "forget me").
+
+        Only removes rows still queued/parked; a job already in flight finishes,
+        but its write is undone by ``store.delete_user`` in ``Memory.forget``.
+        """
+        result = await self._pool.execute(
+            "DELETE FROM memory_jobs WHERE user_id = $1", user_id
+        )
+        try:
+            return int(result.rsplit(" ", 1)[-1])
+        except (ValueError, AttributeError):
+            return 0
+
     # -- consumer side -----------------------------------------------------
 
     async def start(self, handler: IngestHandler) -> None:

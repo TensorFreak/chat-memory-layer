@@ -29,9 +29,20 @@ class Settings:
         queue_concurrency: Number of background workers draining the job queue.
         job_max_attempts: Retries before a job is parked as ``failed``.
         job_visibility_timeout_s: Seconds after which a stuck ``processing`` job
-            (e.g. from a crashed worker) is eligible to be re-claimed.
+            (e.g. from a crashed worker) is eligible to be re-claimed. MUST exceed
+            the p99 runtime of one job (extract + embed + insert), otherwise a
+            slow-but-healthy job is re-claimed and processed twice concurrently.
         job_poll_interval_s: Fallback poll interval; LISTEN/NOTIFY wakes workers
             sooner, this bounds latency if a notification is ever missed.
+        embed_timeout_s: Per-request timeout for the embeddings endpoint. This is
+            on the *inline* ``collect()`` path, so keep it tight — it bounds how
+            long a chat reply can stall on a slow provider.
+        extract_timeout_s: Per-request timeout for the extraction chat model. Runs
+            on the background worker, so it can be looser than ``embed_timeout_s``.
+        openai_max_retries: SDK-level retry budget for transient API errors.
+        hnsw_ef_search: pgvector HNSW search breadth. With a per-user ``WHERE``
+            filter the ANN scan must consider enough candidates that a user's own
+            neighbours survive filtering; larger = better recall, slower query.
     """
 
     database_url: str
@@ -45,8 +56,12 @@ class Settings:
     rrf_k: int = 60
     queue_concurrency: int = 2
     job_max_attempts: int = 5
-    job_visibility_timeout_s: int = 60
+    job_visibility_timeout_s: int = 300
     job_poll_interval_s: float = 5.0
+    embed_timeout_s: float = 10.0
+    extract_timeout_s: float = 30.0
+    openai_max_retries: int = 2
+    hnsw_ef_search: int = 100
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
@@ -67,6 +82,10 @@ class Settings:
             rrf_k=int(e.get("RRF_K", "60")),
             queue_concurrency=int(e.get("QUEUE_CONCURRENCY", "2")),
             job_max_attempts=int(e.get("JOB_MAX_ATTEMPTS", "5")),
-            job_visibility_timeout_s=int(e.get("JOB_VISIBILITY_TIMEOUT_S", "60")),
+            job_visibility_timeout_s=int(e.get("JOB_VISIBILITY_TIMEOUT_S", "300")),
             job_poll_interval_s=float(e.get("JOB_POLL_INTERVAL_S", "5.0")),
+            embed_timeout_s=float(e.get("EMBED_TIMEOUT_S", "10.0")),
+            extract_timeout_s=float(e.get("EXTRACT_TIMEOUT_S", "30.0")),
+            openai_max_retries=int(e.get("OPENAI_MAX_RETRIES", "2")),
+            hnsw_ef_search=int(e.get("HNSW_EF_SEARCH", "100")),
         )

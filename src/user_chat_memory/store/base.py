@@ -30,3 +30,7 @@ class MemoryStore(Protocol):
     ) -> list[MemoryItem]:
         """Return up to ``limit`` of the user's memories, most similar first."""
         ...
+
+    async def delete_user(self, user_id: str) -> int:
+        """Erase every memory for ``user_id``. Returns rows removed."""
+        ...

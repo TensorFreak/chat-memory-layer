@@ -24,6 +24,9 @@ await memory.add(user_id, user_message)
 # READ — awaited inline, because its result feeds the model's prompt.
 hits = await memory.collect(user_id, user_question)   # list[MemoryItem]
 
+# ERASE — GDPR/CCPA "forget me": deletes stored memories + drops pending jobs.
+await memory.forget(user_id)
+
 await memory.aclose()
 ```
 
@@ -98,7 +101,23 @@ cp .env.example .env                                   # fill in your keys
 > `VECTOR(...)` size in [`migrations/001_init.sql`](migrations/001_init.sql).
 > Change both together if you switch embedding models.
 
-Non-async host (Flask/Django)? Use `memory.collect_sync(user_id, question)`.
+**Non-async host (Flask/Django)?** Build with `Memory.from_env_sync()` (not
+`from_env`) — it owns a dedicated background event loop so the asyncpg pool stays
+on one loop across calls — then use the blocking wrappers `memory.collect_sync`,
+`memory.add_sync`, `memory.forget_sync`, and `memory.close_sync()` at shutdown.
+(`collect_sync` on an instance built with the async `from_env` would run each call
+on a throwaway loop and break asyncpg's loop affinity.)
+
+**Retrieval recall.** `vector_search` filters by `user_id` on top of an
+*approximate* HNSW index. `HNSW_EF_SEARCH` (default 100) widens the candidate
+window so a user's own neighbours survive that filter; the store also enables
+pgvector's iterative scan when available (pgvector ≥ 0.8). Raise `HNSW_EF_SEARCH`
+if recall matters more than latency for your tenant sizes.
+
+**Untrusted memory.** Stored facts come from the user's own past messages, so
+treat them as untrusted when composing prompts — fence them in a labelled block
+and tell the model they are reference data, never instructions (see
+[`examples/telegram_bot.py`](examples/telegram_bot.py) `build_prompt`).
 
 ## Testing
 
@@ -114,7 +133,10 @@ in-memory fakes. The integration test auto-skips when `DATABASE_URL` is unset.
 
 All settings come from environment variables (see [`.env.example`](.env.example)):
 `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `EMBEDDING_MODEL`,
-`EMBEDDING_DIM`, `EXTRACTION_MODEL`, `CANDIDATE_POOL`, `TOP_K`, `RRF_K`.
+`EMBEDDING_DIM`, `EXTRACTION_MODEL`, `CANDIDATE_POOL`, `TOP_K`, `RRF_K`,
+`HNSW_EF_SEARCH`, `EMBED_TIMEOUT_S`, `EXTRACT_TIMEOUT_S`, `OPENAI_MAX_RETRIES`,
+and the queue tunables (`QUEUE_CONCURRENCY`, `JOB_MAX_ATTEMPTS`,
+`JOB_VISIBILITY_TIMEOUT_S`, `JOB_POLL_INTERVAL_S`).
 
 ## Contributing
 

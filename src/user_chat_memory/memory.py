@@ -56,6 +56,8 @@ class Memory:
         self._top_k = top_k
         self._rrf_k = rrf_k
         self._tokenizer = tokenizer
+        # Set only for instances built via ``from_env_sync`` (see collect_sync).
+        self._loop_thread: "_LoopThread | None" = None
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -84,6 +86,24 @@ class Memory:
             top_k=settings.top_k,
             rrf_k=settings.rrf_k,
         )
+
+    @classmethod
+    def from_env_sync(cls, env: dict[str, str] | None = None) -> "Memory":
+        """Construction for **synchronous** hosts (Flask/Django, no event loop).
+
+        ``from_env`` + the asyncpg pools it creates are bound to the event loop
+        that is running when they are constructed. A sync host has no such loop,
+        and ``asyncio.run`` would create (and then close) a *different* loop per
+        call, detaching the pool. So this owns a single long-lived background
+        loop thread and builds everything on it; ``collect_sync`` / ``add_sync``
+        / ``forget_sync`` then dispatch onto that same loop. Pair with
+        ``close_sync()`` at shutdown.
+        """
+        thread = _LoopThread()
+        memory = thread.run(cls.from_env(env))
+        thread.run(memory.start())
+        memory._loop_thread = thread
+        return memory
 
     async def start(self) -> None:
         """Start the background workers. Call once during app startup."""
@@ -172,20 +192,91 @@ class Memory:
             results.append(item)
         return results
 
+    # -- erasure (GDPR/CCPA "forget me") ----------------------------------
+
+    async def forget(self, user_id: str) -> int:
+        """Delete everything stored for ``user_id`` and drop pending jobs.
+
+        Returns the number of stored memories removed. Also purges the user's
+        not-yet-processed ingestion jobs when the queue supports it, so a
+        just-enqueued message can't repopulate memory right after erasure.
+        """
+        purge = getattr(self._queue, "purge_user", None)
+        if purge is not None:
+            await purge(user_id)
+        return await self._store.delete_user(user_id)
+
+    # -- blocking wrappers for synchronous hosts --------------------------
+
     def collect_sync(
         self, user_id: str, user_question: str, *, top_k: int | None = None
     ) -> list[MemoryItem]:
-        """Blocking wrapper for non-async hosts (Flask/Django).
+        """Blocking ``collect`` for non-async hosts. Requires ``from_env_sync``."""
+        return self._run_sync(self.collect(user_id, user_question, top_k=top_k))
 
-        Runs ``collect`` on a fresh event loop. Do NOT call from inside a running
-        loop — use ``await collect(...)`` there instead.
-        """
+    def add_sync(
+        self, user_id: str, message: str, *, metadata: dict | None = None
+    ) -> None:
+        """Blocking ``add`` for non-async hosts. Requires ``from_env_sync``."""
+        return self._run_sync(self.add(user_id, message, metadata=metadata))
+
+    def forget_sync(self, user_id: str) -> int:
+        """Blocking ``forget`` for non-async hosts. Requires ``from_env_sync``."""
+        return self._run_sync(self.forget(user_id))
+
+    def close_sync(self) -> None:
+        """Drain, close resources, and stop the background loop thread."""
+        if self._loop_thread is None:
+            import asyncio
+
+            asyncio.run(self.aclose())
+            return
+        self._loop_thread.run(self.aclose())
+        self._loop_thread.close()
+        self._loop_thread = None
+
+    def _run_sync(self, coro):
+        """Run ``coro`` on the owning loop so asyncpg's loop affinity holds."""
+        if self._loop_thread is not None:
+            return self._loop_thread.run(coro)
+        # No owning loop thread: only safe for loop-agnostic stubs, but a fresh
+        # loop is the best we can do. Real (asyncpg) hosts must use from_env_sync.
         import asyncio
 
-        return asyncio.run(self.collect(user_id, user_question, top_k=top_k))
+        return asyncio.run(coro)
 
 
 def _rrf_scores(rankings: Sequence[Sequence[int]], k: int) -> dict[int, float]:
     from .retrieval.fusion import reciprocal_rank_fusion
 
     return reciprocal_rank_fusion(rankings, k=k)
+
+
+class _LoopThread:
+    """A dedicated event loop running in a daemon thread.
+
+    Lets a synchronous host own a single long-lived loop so every async
+    resource (notably the asyncpg pool, which is loop-bound) is created and used
+    on the *same* loop across calls. See ``Memory.from_env_sync``.
+    """
+
+    def __init__(self) -> None:
+        import asyncio
+        import threading
+
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(
+            target=self._loop.run_forever, name="ucm-sync-loop", daemon=True
+        )
+        self._thread.start()
+
+    def run(self, coro):
+        """Submit ``coro`` to the loop thread and block for its result."""
+        import asyncio
+
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+
+    def close(self) -> None:
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5)
+        self._loop.close()
