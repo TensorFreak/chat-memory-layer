@@ -27,9 +27,10 @@ class OpenAIEmbedder:
         # Embedding runs on the inline ``collect()`` path, so a tight timeout is
         # what keeps a slow provider from stalling the chat reply (the SDK
         # default is 600s). max_retries caps retry amplification of that stall.
+        # Uses the embedding-specific provider, falling back to the shared one.
         client = AsyncOpenAI(
-            api_key=settings.openai_api_key,
-            base_url=settings.openai_base_url,
+            api_key=settings.embedding_api_key or settings.openai_api_key,
+            base_url=settings.embedding_base_url or settings.openai_base_url,
             timeout=settings.embed_timeout_s,
             max_retries=settings.openai_max_retries,
         )

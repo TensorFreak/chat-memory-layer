@@ -17,11 +17,22 @@ class Settings:
 
     Attributes:
         database_url: Postgres DSN (pgvector must be installed).
-        openai_api_key: API key for the OpenAI-compatible endpoint.
-        openai_base_url: Base URL of the OpenAI-compatible endpoint.
+        openai_api_key: Shared/default API key. Used for both embedding and
+            extraction unless a per-role key below overrides it.
+        openai_base_url: Shared/default base URL, overridable per role below.
         embedding_model: Model used to embed messages and questions.
         embedding_dim: Vector dimension. MUST match VECTOR(...) in the migration.
+        embedding_api_key: API key for the embeddings endpoint. Falls back to
+            ``openai_api_key`` when empty.
+        embedding_base_url: Base URL for the embeddings endpoint. Falls back to
+            ``openai_base_url`` when empty. Lets embeddings use a *different*
+            provider than extraction (e.g. real OpenAI for embeddings, a chat-only
+            provider for extraction).
         extraction_model: Chat model used to extract durable facts in ``add()``.
+        extraction_api_key: API key for the extraction endpoint. Falls back to
+            ``openai_api_key`` when empty.
+        extraction_base_url: Base URL for the extraction endpoint. Falls back to
+            ``openai_base_url`` when empty.
         candidate_pool: How many candidates the vector search returns before
             BM25 re-ranking.
         top_k: How many fused results ``collect()`` returns by default.
@@ -50,7 +61,11 @@ class Settings:
     openai_base_url: str = "https://api.openai.com/v1"
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536
+    embedding_api_key: str = ""
+    embedding_base_url: str = ""
     extraction_model: str = "gpt-4o-mini"
+    extraction_api_key: str = ""
+    extraction_base_url: str = ""
     candidate_pool: int = 50
     top_k: int = 8
     rrf_k: int = 60
@@ -70,13 +85,20 @@ class Settings:
         database_url = e.get("DATABASE_URL")
         if not database_url:
             raise ValueError("DATABASE_URL is required")
+        openai_api_key = e.get("OPENAI_API_KEY", "")
+        openai_base_url = e.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
         return cls(
             database_url=database_url,
-            openai_api_key=e.get("OPENAI_API_KEY", ""),
-            openai_base_url=e.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            openai_api_key=openai_api_key,
+            openai_base_url=openai_base_url,
             embedding_model=e.get("EMBEDDING_MODEL", "text-embedding-3-small"),
             embedding_dim=int(e.get("EMBEDDING_DIM", "1536")),
+            # Per-role provider split; empty env falls back to the shared OPENAI_*.
+            embedding_api_key=e.get("EMBEDDING_API_KEY") or openai_api_key,
+            embedding_base_url=e.get("EMBEDDING_BASE_URL") or openai_base_url,
             extraction_model=e.get("EXTRACTION_MODEL", "gpt-4o-mini"),
+            extraction_api_key=e.get("EXTRACTION_API_KEY") or openai_api_key,
+            extraction_base_url=e.get("EXTRACTION_BASE_URL") or openai_base_url,
             candidate_pool=int(e.get("CANDIDATE_POOL", "50")),
             top_k=int(e.get("TOP_K", "8")),
             rrf_k=int(e.get("RRF_K", "60")),

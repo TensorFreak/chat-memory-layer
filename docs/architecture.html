@@ -1,0 +1,492 @@
+<title>user-chat-memory Architecture</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#f4f6f9; --surface:#ffffff; --surface-2:#eceff4;
+    --ink:#151c28; --ink-soft:#5a6675; --line:#d5dbe4;
+    --hot:#b45309; --hot-tint:rgba(180,83,9,.10);
+    --async:#0e7c72; --async-tint:rgba(14,124,114,.10);
+    --store:#4338ca; --store-tint:rgba(67,56,202,.09);
+    --danger:#b42318; --danger-tint:rgba(180,35,24,.09);
+    --ok:#0e7c72;
+    --font-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --font-mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+    --maxw:1080px;
+  }
+  :root:not([data-theme="light"]){}
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0e1319; --surface:#161d27; --surface-2:#1c2531;
+      --ink:#e6ebf2; --ink-soft:#9aa6b6; --line:#2a3542;
+      --hot:#f2b05e; --hot-tint:rgba(242,176,94,.13);
+      --async:#4fd1c5; --async-tint:rgba(79,209,197,.13);
+      --store:#a5b4fc; --store-tint:rgba(165,180,252,.12);
+      --danger:#ff9b8a; --danger-tint:rgba(255,155,138,.13);
+      --ok:#4fd1c5;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0e1319; --surface:#161d27; --surface-2:#1c2531;
+    --ink:#e6ebf2; --ink-soft:#9aa6b6; --line:#2a3542;
+    --hot:#f2b05e; --hot-tint:rgba(242,176,94,.13);
+    --async:#4fd1c5; --async-tint:rgba(79,209,197,.13);
+    --store:#a5b4fc; --store-tint:rgba(165,180,252,.12);
+    --danger:#ff9b8a; --danger-tint:rgba(255,155,138,.13);
+    --ok:#4fd1c5;
+  }
+
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);
+    line-height:1.6;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:56px 24px 96px;}
+
+  .eyebrow{font-family:var(--font-mono);font-size:12px;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--async);margin:0 0 14px;}
+  h1{font-size:clamp(30px,5vw,46px);line-height:1.08;letter-spacing:-.02em;
+    font-weight:660;margin:0 0 16px;text-wrap:balance;}
+  .lede{font-size:clamp(16px,2.2vw,19px);color:var(--ink-soft);max-width:64ch;margin:0;}
+
+  h2{font-size:clamp(21px,3vw,27px);letter-spacing:-.01em;font-weight:640;
+    margin:0 0 6px;text-wrap:balance;}
+  .sec-tag{font-family:var(--font-mono);font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--ink-soft);}
+  section{margin-top:64px;}
+  section > p{max-width:68ch;color:var(--ink-soft);}
+  section > p strong{color:var(--ink);font-weight:600;}
+
+  code,.mono{font-family:var(--font-mono);}
+  p code, li code{background:var(--surface-2);border:1px solid var(--line);
+    padding:.05em .4em;border-radius:5px;font-size:.86em;color:var(--ink);}
+
+  hr.rule{border:0;border-top:1px solid var(--line);margin:0;}
+
+  /* legend */
+  .legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin:26px 0 4px;
+    padding:16px 18px;background:var(--surface);border:1px solid var(--line);border-radius:12px;}
+  .legend .li{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--ink-soft);}
+  .swatch{width:26px;height:0;border-top-width:3px;border-top-style:solid;border-radius:2px;}
+  .swatch.dash{border-top-style:dashed;}
+  .li b{color:var(--ink);font-weight:600;}
+
+  figure{margin:22px 0 0;}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px;
+    background:var(--surface);padding:18px 18px 8px;}
+  svg{display:block;max-width:100%;height:auto;color:var(--ink);}
+  figcaption{margin-top:12px;font-size:13.5px;color:var(--ink-soft);max-width:74ch;}
+  figcaption b{color:var(--ink);font-weight:600;}
+
+  /* svg semantics */
+  .e-hot{color:var(--hot);} .e-async{color:var(--async);}
+  .e-ink{color:var(--ink-soft);} .e-danger{color:var(--danger);}
+  .edge{stroke:currentColor;stroke-width:1.7;fill:none;}
+  .edge.dash{stroke-dasharray:6 5;}
+  .head{fill:currentColor;stroke:none;}
+  .elabel{fill:currentColor;font-family:var(--font-mono);font-size:12px;}
+  .nrect{fill:var(--surface);stroke:var(--line);stroke-width:1.4;}
+  .nproc{fill:var(--surface-2);stroke:var(--line);stroke-width:1.4;}
+  .ndb{fill:var(--store-tint);stroke:var(--store);stroke-width:1.4;}
+  .npy{fill:var(--async-tint);stroke:var(--async);stroke-width:1.4;}
+  .ntitle{fill:var(--ink);font-family:var(--font-sans);font-weight:600;font-size:14px;}
+  .nsub{fill:var(--ink-soft);font-family:var(--font-mono);font-size:11.5px;}
+  .zoneL{fill:var(--ink-soft);font-family:var(--font-mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;}
+  .boundary{stroke:var(--ink-soft);stroke-width:1.2;stroke-dasharray:3 5;opacity:.6;}
+
+  /* cards */
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:22px;}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px 20px 8px;}
+  .card h3{margin:0 0 2px;font-size:16px;font-family:var(--font-mono);font-weight:600;
+    letter-spacing:.01em;}
+  .card .tbl-tag{font-size:12px;color:var(--ink-soft);font-family:var(--font-mono);}
+  .cols{list-style:none;margin:14px 0 8px;padding:0;}
+  .cols li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;
+    border-top:1px solid var(--line);font-size:13.5px;}
+  .cols li:first-child{border-top:0;}
+  .cols .cn{font-family:var(--font-mono);color:var(--ink);}
+  .cols .ct{font-family:var(--font-mono);color:var(--ink-soft);font-size:12.5px;text-align:right;}
+  .idx{margin-top:6px;padding:12px 14px;background:var(--surface-2);border-radius:10px;
+    font-size:12.5px;color:var(--ink-soft);}
+  .idx b{color:var(--ink);font-weight:600;font-family:var(--font-mono);}
+  .idx .row{padding:3px 0;}
+
+  /* seams table */
+  .tablewrap{overflow-x:auto;margin-top:22px;border:1px solid var(--line);border-radius:14px;}
+  table{border-collapse:collapse;width:100%;min-width:560px;background:var(--surface);}
+  th,td{text-align:left;padding:12px 16px;border-top:1px solid var(--line);font-size:13.5px;vertical-align:top;}
+  thead th{border-top:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--ink-soft);font-weight:600;}
+  td .m{font-family:var(--font-mono);color:var(--ink);}
+  td.small{color:var(--ink-soft);}
+
+  /* hardening chips */
+  .chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:22px;}
+  .chip{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--async);
+    border-radius:10px;padding:13px 15px;}
+  .chip .k{font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--async);margin:0 0 4px;}
+  .chip .v{font-size:13.5px;color:var(--ink);}
+  .chip .v code{background:var(--surface-2);border:1px solid var(--line);border-radius:4px;padding:0 .3em;font-size:.9em;}
+
+  footer{margin-top:72px;padding-top:20px;border-top:1px solid var(--line);
+    font-size:12.5px;color:var(--ink-soft);font-family:var(--font-mono);}
+</style>
+
+<div class="wrap">
+  <p class="eyebrow">System design · pre-prod review</p>
+  <h1>How user-chat-memory stores and recalls</h1>
+  <p class="lede">A pluggable memory layer for a GPT-like chat backend. The whole
+  integration surface is three methods — <code>add</code>, <code>collect</code>,
+  <code>forget</code> — over two Postgres tables. Writes are offloaded to a durable
+  queue so the chat reply never waits; reads are hybrid vector + BM25, awaited inline.</p>
+
+  <div class="legend" aria-hidden="false">
+    <span class="li"><span class="swatch" style="border-color:var(--hot)"></span><b>Inline path</b> — on the chat request, latency-sensitive</span>
+    <span class="li"><span class="swatch" style="border-color:var(--async)"></span><b>Background path</b> — durable worker, off the request</span>
+    <span class="li"><span class="swatch dash" style="border-color:var(--ink-soft)"></span>returns / control edge</span>
+    <span class="li"><span class="swatch" style="border-color:var(--store)"></span>Postgres</span>
+  </div>
+
+  <!-- ===================== WRITE PATH ===================== -->
+  <section>
+    <p class="sec-tag">01 · write</p>
+    <h2>add() — fire-and-forget through a durable queue</h2>
+    <p><code>add()</code> does exactly one thing on the chat path: a single
+    <strong>INSERT + NOTIFY</strong> into <code>memory_jobs</code>, then it returns.
+    Everything expensive — LLM extraction, embedding, the write — happens later on a
+    background worker, so a slow model never blocks the user's reply.</p>
+
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1180 340" role="img" aria-label="Write path: Chat host calls Memory.add, which enqueues a job into the memory_jobs table and returns immediately. A background worker claims the job with FOR UPDATE SKIP LOCKED, extracts facts via an LLM, embeds them, and inserts into the memories table with ON CONFLICT DO NOTHING. On success the job row is deleted; on failure attempts increment until parked as failed.">
+        <!-- zone labels -->
+        <text class="zoneL" x="60" y="28">chat request · synchronous</text>
+        <text class="zoneL" x="640" y="28">background worker · asynchronous · durable</text>
+        <line class="boundary" x1="612" y1="40" x2="612" y2="300"/>
+
+        <!-- N1 host -->
+        <rect class="nrect" x="20" y="118" width="130" height="60" rx="9"/>
+        <text class="ntitle" x="85" y="145" text-anchor="middle">Chat host</text>
+        <text class="nsub" x="85" y="163" text-anchor="middle">bot.py</text>
+
+        <!-- N2 add -->
+        <rect class="nrect" x="230" y="118" width="150" height="60" rx="9"/>
+        <text class="ntitle" x="305" y="145" text-anchor="middle">Memory.add()</text>
+        <text class="nsub" x="305" y="163" text-anchor="middle">facade</text>
+
+        <!-- N3 memory_jobs cylinder -->
+        <g>
+          <path class="ndb" d="M470,120 a60,10 0 0 1 120,0 v56 a60,10 0 0 1 -120,0 z"/>
+          <ellipse class="ndb" cx="530" cy="120" rx="60" ry="10"/>
+          <text class="ntitle" x="530" y="150" text-anchor="middle" style="font-family:var(--font-mono);font-size:12.5px">memory_jobs</text>
+          <text class="nsub" x="530" y="167" text-anchor="middle" style="fill:var(--store)">queue table</text>
+        </g>
+
+        <!-- N4 worker -->
+        <rect class="nproc" x="700" y="92" width="188" height="112" rx="10"/>
+        <text class="ntitle" x="794" y="116" text-anchor="middle">Worker ×N</text>
+        <text class="nsub" x="716" y="140">① extract (LLM)</text>
+        <text class="nsub" x="716" y="160">② embed</text>
+        <text class="nsub" x="716" y="180">③ store</text>
+
+        <!-- N5 memories cylinder -->
+        <g>
+          <path class="ndb" d="M1000,120 a58,10 0 0 1 116,0 v56 a58,10 0 0 1 -116,0 z"/>
+          <ellipse class="ndb" cx="1058" cy="120" rx="58" ry="10"/>
+          <text class="ntitle" x="1058" y="150" text-anchor="middle" style="font-family:var(--font-mono);font-size:12.5px">memories</text>
+          <text class="nsub" x="1058" y="167" text-anchor="middle" style="fill:var(--store)">pgvector</text>
+        </g>
+
+        <!-- OpenAI chip -->
+        <rect class="nrect" x="710" y="36" width="168" height="34" rx="8" style="stroke-dasharray:4 4"/>
+        <text class="nsub" x="794" y="57" text-anchor="middle">OpenAI-compatible API</text>
+
+        <!-- edges -->
+        <!-- 1->2 -->
+        <g class="e-ink">
+          <line class="edge" x1="150" y1="148" x2="222" y2="148"/>
+          <polygon class="head" points="230,148 221,143 221,153"/>
+          <text class="elabel" x="186" y="139" text-anchor="middle">message</text>
+        </g>
+        <!-- 2->3 hot -->
+        <g class="e-hot">
+          <line class="edge" x1="380" y1="148" x2="462" y2="148"/>
+          <polygon class="head" points="470,148 461,143 461,153"/>
+          <text class="elabel" x="424" y="132" text-anchor="middle">enqueue</text>
+          <text class="elabel" x="424" y="167" text-anchor="middle" style="font-size:11px">INSERT + NOTIFY</text>
+        </g>
+        <!-- 2->1 return dashed -->
+        <g class="e-hot">
+          <line class="edge dash" x1="300" y1="185" x2="152" y2="185"/>
+          <polygon class="head" points="144,185 153,180 153,190"/>
+          <text class="elabel" x="228" y="205" text-anchor="middle" style="font-size:11px">returns immediately</text>
+        </g>
+        <!-- 3->4 async claim -->
+        <g class="e-async">
+          <line class="edge" x1="592" y1="148" x2="692" y2="148"/>
+          <polygon class="head" points="700,148 691,143 691,153"/>
+          <text class="elabel" x="646" y="132" text-anchor="middle">claim</text>
+          <text class="elabel" x="646" y="167" text-anchor="middle" style="font-size:11px">SKIP LOCKED</text>
+        </g>
+        <!-- 4->5 async insert -->
+        <g class="e-async">
+          <line class="edge" x1="888" y1="148" x2="992" y2="148"/>
+          <polygon class="head" points="1000,148 991,143 991,153"/>
+          <text class="elabel" x="944" y="132" text-anchor="middle" style="font-size:11px">INSERT</text>
+          <text class="elabel" x="944" y="167" text-anchor="middle" style="font-size:11px">ON CONFLICT</text>
+        </g>
+        <!-- 4->OpenAI up -->
+        <g class="e-async">
+          <line class="edge dash" x1="794" y1="92" x2="794" y2="72"/>
+          <polygon class="head" points="794,70 789,79 799,79"/>
+        </g>
+        <!-- 4->3 return job delete/retry -->
+        <g class="e-async">
+          <path class="edge dash" d="M760,204 C700,255 620,255 545,238"/>
+          <polygon class="head" points="545,238 555,236 550,246"/>
+          <text class="elabel" x="655" y="272" text-anchor="middle" style="font-size:11px">success → DELETE · fail → attempts++ → pending / failed</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption><b>At-least-once, idempotent.</b> Workers claim rows with
+      <code class="mono">FOR UPDATE SKIP LOCKED</code>, so many workers/processes drain the
+      queue without collisions; a job stuck in <code class="mono">processing</code> past
+      the visibility timeout is re-claimed. The <code class="mono">memories</code> unique key
+      <code class="mono">(user_id, md5(content))</code> makes a retried write a harmless no-op.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== READ PATH ===================== -->
+  <section>
+    <p class="sec-tag">02 · read</p>
+    <h2>collect() — hybrid retrieval, awaited inline</h2>
+    <p>The chat worker <strong>awaits</strong> <code>collect()</code> because its result
+    feeds the model's prompt. Postgres does only the vector search; the BM25 re-rank and
+    RRF fusion run in-process over the small candidate pool, so the database stays simple.</p>
+
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1180 250" role="img" aria-label="Read path: Chat host calls Memory.collect with a question. The embedder turns the question into a vector via the OpenAI-compatible API. Postgres vector_search returns up to fifty candidates for that user. BM25 re-ranking and RRF fusion run in-process. The top_k memories are returned to the host to build the prompt.">
+        <!-- N1 host -->
+        <rect class="nrect" x="20" y="86" width="128" height="60" rx="9"/>
+        <text class="ntitle" x="84" y="113" text-anchor="middle">Chat host</text>
+        <text class="nsub" x="84" y="131" text-anchor="middle">builds prompt</text>
+
+        <!-- N2 collect -->
+        <rect class="nrect" x="214" y="86" width="150" height="60" rx="9"/>
+        <text class="ntitle" x="289" y="113" text-anchor="middle">Memory.collect()</text>
+        <text class="nsub" x="289" y="131" text-anchor="middle">facade</text>
+
+        <!-- N3 embedder -->
+        <rect class="nrect" x="430" y="86" width="170" height="60" rx="9"/>
+        <text class="ntitle" x="515" y="110" text-anchor="middle">Embedder</text>
+        <text class="nsub" x="515" y="128" text-anchor="middle">→ OpenAI embeddings</text>
+
+        <!-- N4 memories db -->
+        <g>
+          <path class="ndb" d="M672,90 a56,9 0 0 1 112,0 v52 a56,9 0 0 1 -112,0 z"/>
+          <ellipse class="ndb" cx="728" cy="90" rx="56" ry="9"/>
+          <text class="ntitle" x="728" y="116" text-anchor="middle" style="font-family:var(--font-mono);font-size:12.5px">memories</text>
+          <text class="nsub" x="728" y="132" text-anchor="middle" style="fill:var(--store)">vector_search</text>
+        </g>
+
+        <!-- N5 bm25+rrf -->
+        <rect class="npy" x="858" y="86" width="200" height="60" rx="9"/>
+        <text class="ntitle" x="958" y="110" text-anchor="middle">BM25 + RRF</text>
+        <text class="nsub" x="958" y="128" text-anchor="middle" style="fill:var(--async)">pure Python · in-process</text>
+
+        <!-- edges -->
+        <g class="e-hot">
+          <line class="edge" x1="148" y1="116" x2="206" y2="116"/>
+          <polygon class="head" points="214,116 205,111 205,121"/>
+          <text class="elabel" x="177" y="107" text-anchor="middle" style="font-size:11px">question</text>
+        </g>
+        <g class="e-hot">
+          <line class="edge" x1="364" y1="116" x2="422" y2="116"/>
+          <polygon class="head" points="430,116 421,111 421,121"/>
+          <text class="elabel" x="397" y="107" text-anchor="middle" style="font-size:10.5px">embed_one</text>
+        </g>
+        <g class="e-hot">
+          <line class="edge" x1="600" y1="116" x2="664" y2="116"/>
+          <polygon class="head" points="672,116 663,111 663,121"/>
+          <text class="elabel" x="632" y="107" text-anchor="middle" style="font-size:10.5px">query vec</text>
+        </g>
+        <g class="e-hot">
+          <line class="edge" x1="784" y1="116" x2="850" y2="116"/>
+          <polygon class="head" points="858,116 849,111 849,121"/>
+          <text class="elabel" x="817" y="107" text-anchor="middle" style="font-size:10.5px">≤50 cand.</text>
+        </g>
+        <!-- return to host -->
+        <g class="e-hot">
+          <path class="edge dash" d="M958,146 C958,205 400,205 84,190 L84,150"/>
+          <polygon class="head" points="84,150 79,159 89,159"/>
+          <text class="elabel" x="520" y="222" text-anchor="middle" style="font-size:11px">top_k memories → into prompt</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption><b>One Postgres hop, then Python.</b> <code class="mono">vector_search</code>
+      returns the <code class="mono">CANDIDATE_POOL</code> (≈50) nearest by cosine for that
+      <code class="mono">user_id</code>; BM25 scores the same pool lexically, and RRF fuses the
+      two rankings by position — no score normalization. Default <code class="mono">top_k</code> is 8.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== JOB LIFECYCLE ===================== -->
+  <section>
+    <p class="sec-tag">03 · durability</p>
+    <h2>A job's life in <span class="mono" style="font-size:.82em">memory_jobs</span></h2>
+    <p>The queue is the same Postgres — no Redis, no Celery. This is the state a row moves
+    through, and why nothing is stranded when a worker dies.</p>
+
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 780 300" role="img" aria-label="Job state machine: enqueue creates a pending row. A worker claim moves pending to processing. On success the row is deleted. On error with attempts below max it returns to pending for retry. On attempts at or above max it becomes failed, a dead-letter. A processing row stuck past the visibility timeout returns to pending to be re-claimed.">
+        <!-- states -->
+        <rect class="nrect" x="70" y="60" width="150" height="56" rx="9"/>
+        <text class="ntitle" x="145" y="84" text-anchor="middle" style="font-family:var(--font-mono);font-size:13px">pending</text>
+        <text class="nsub" x="145" y="102" text-anchor="middle">runnable</text>
+
+        <rect class="nproc" x="330" y="60" width="150" height="56" rx="9"/>
+        <text class="ntitle" x="405" y="84" text-anchor="middle" style="font-family:var(--font-mono);font-size:13px">processing</text>
+        <text class="nsub" x="405" y="102" text-anchor="middle">locked_at set</text>
+
+        <rect class="nrect" x="590" y="60" width="150" height="56" rx="9" style="stroke:var(--ok)"/>
+        <text class="ntitle" x="665" y="84" text-anchor="middle">done</text>
+        <text class="nsub" x="665" y="102" text-anchor="middle" style="fill:var(--ok)">row DELETEd</text>
+
+        <rect class="nrect" x="330" y="220" width="150" height="56" rx="9" style="stroke:var(--danger);background:var(--danger-tint)"/>
+        <text class="ntitle" x="405" y="244" text-anchor="middle" style="font-family:var(--font-mono);font-size:13px">failed</text>
+        <text class="nsub" x="405" y="262" text-anchor="middle" style="fill:var(--danger)">dead-letter</text>
+
+        <!-- enqueue in -->
+        <g class="e-hot">
+          <line class="edge" x1="18" y1="88" x2="62" y2="88"/>
+          <polygon class="head" points="70,88 61,83 61,93"/>
+          <text class="elabel" x="14" y="78" style="font-size:11px">enqueue</text>
+        </g>
+        <!-- pending -> processing -->
+        <g class="e-async">
+          <line class="edge" x1="220" y1="80" x2="322" y2="80"/>
+          <polygon class="head" points="330,80 321,75 321,85"/>
+          <text class="elabel" x="271" y="70" text-anchor="middle" style="font-size:11px">claim</text>
+        </g>
+        <!-- processing -> done -->
+        <g class="e-async">
+          <line class="edge" x1="480" y1="80" x2="582" y2="80"/>
+          <polygon class="head" points="590,80 581,75 581,85"/>
+          <text class="elabel" x="531" y="70" text-anchor="middle" style="font-size:11px">success</text>
+        </g>
+        <!-- processing -> pending retry (curve top) -->
+        <g class="e-hot">
+          <path class="edge" d="M340,96 C300,140 250,140 220,104"/>
+          <polygon class="head" points="220,104 230,106 226,115"/>
+          <text class="elabel" x="278" y="140" text-anchor="middle" style="font-size:10.5px">error · attempts &lt; max</text>
+        </g>
+        <!-- processing -> failed -->
+        <g class="e-danger">
+          <line class="edge" x1="405" y1="116" x2="405" y2="212"/>
+          <polygon class="head" points="405,220 400,211 410,211"/>
+          <text class="elabel" x="415" y="168" style="font-size:10.5px">attempts ≥ max</text>
+        </g>
+        <!-- stuck timeout: processing -> pending (curve bottom) -->
+        <g class="e-ink">
+          <path class="edge dash" d="M330,108 C230,165 200,150 160,120"/>
+          <polygon class="head" points="160,120 170,120 164,129"/>
+          <text class="elabel" x="228" y="182" text-anchor="middle" style="font-size:10.5px">stuck &gt; visibility_timeout · re-claim</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption>The re-claim edge (dashed) is why a crashed worker strands nothing and no
+      separate reaper is needed — the same claim query that picks up <code class="mono">pending</code>
+      rows also picks up <code class="mono">processing</code> rows past their timeout. Default timeout
+      is <b>300s</b>; it must exceed a job's p99 runtime, or a healthy-but-slow job gets double-processed.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================== BACKEND ===================== -->
+  <section>
+    <p class="sec-tag">04 · backend</p>
+    <h2>Two tables, one Postgres</h2>
+    <p>The entire persistent state is these two tables in a single pgvector-enabled Postgres.
+    <code>memory_jobs</code> is the durable queue; <code>memories</code> is the store the
+    read path searches.</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>memories</h3>
+        <span class="tbl-tag">the searchable store · migrations/001</span>
+        <ul class="cols">
+          <li><span class="cn">id</span><span class="ct">BIGSERIAL PK</span></li>
+          <li><span class="cn">user_id</span><span class="ct">TEXT · tenant key</span></li>
+          <li><span class="cn">content</span><span class="ct">TEXT · the fact</span></li>
+          <li><span class="cn">kind</span><span class="ct">TEXT · label (unused)</span></li>
+          <li><span class="cn">embedding</span><span class="ct">VECTOR(1536)</span></li>
+          <li><span class="cn">metadata</span><span class="ct">JSONB</span></li>
+          <li><span class="cn">created_at</span><span class="ct">TIMESTAMPTZ</span></li>
+        </ul>
+        <div class="idx">
+          <div class="row"><b>HNSW</b> (embedding vector_cosine_ops) — ANN search</div>
+          <div class="row"><b>btree</b> (user_id) — per-tenant filter</div>
+          <div class="row"><b>UNIQUE</b> (user_id, md5(content)) — idempotency</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>memory_jobs</h3>
+        <span class="tbl-tag">the durable queue · migrations/002</span>
+        <ul class="cols">
+          <li><span class="cn">id</span><span class="ct">BIGSERIAL PK</span></li>
+          <li><span class="cn">user_id</span><span class="ct">TEXT</span></li>
+          <li><span class="cn">message</span><span class="ct">TEXT · raw input</span></li>
+          <li><span class="cn">metadata</span><span class="ct">JSONB</span></li>
+          <li><span class="cn">status</span><span class="ct">pending|processing|failed</span></li>
+          <li><span class="cn">attempts</span><span class="ct">INT · retry counter</span></li>
+          <li><span class="cn">locked_at</span><span class="ct">TIMESTAMPTZ</span></li>
+          <li><span class="cn">created_at</span><span class="ct">TIMESTAMPTZ</span></li>
+        </ul>
+        <div class="idx">
+          <div class="row"><b>btree</b> (status, locked_at, id) — serves the claim query</div>
+          <div class="row">drained via <b>FOR UPDATE SKIP LOCKED</b> + LISTEN/NOTIFY</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SEAMS ===================== -->
+  <section>
+    <p class="sec-tag">05 · extensibility</p>
+    <h2>Every moving part is a Protocol</h2>
+    <p>Each concern sits behind a small <code>Protocol</code>, so any piece swaps out without
+    touching the rest — a different embedder, a Celery queue, a non-Postgres store.</p>
+
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Seam</th><th>Protocol</th><th>Default</th><th>On which path</th></tr></thead>
+        <tbody>
+          <tr><td>Fact extraction</td><td class="m">Extractor</td><td class="small">LLM, strict-JSON output</td><td class="small">background</td></tr>
+          <tr><td>Embeddings</td><td class="m">Embedder</td><td class="small">OpenAI-compatible</td><td class="small">both</td></tr>
+          <tr><td>Storage</td><td class="m">MemoryStore</td><td class="small">Postgres + pgvector</td><td class="small">both</td></tr>
+          <tr><td>Ingestion queue</td><td class="m">IngestQueue</td><td class="small">PostgresTaskQueue · InProcess for tests</td><td class="small">write</td></tr>
+          <tr><td>Retrieval math</td><td class="m">—</td><td class="small">BM25 + RRF, pure functions</td><td class="small">read</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===================== HARDENING ===================== -->
+  <section>
+    <p class="sec-tag">06 · pre-prod hardening applied</p>
+    <h2>What changed for production</h2>
+    <div class="chips">
+      <div class="chip"><p class="k">availability</p><p class="v">Explicit client timeouts on the inline path — <code>EMBED_TIMEOUT_S=10</code>, no more 600s hang.</p></div>
+      <div class="chip"><p class="k">recall</p><p class="v">Filtered ANN fixed — <code>hnsw.ef_search</code> + iterative scan so per-user filtering keeps a user's neighbours.</p></div>
+      <div class="chip"><p class="k">cost / correctness</p><p class="v">Visibility timeout raised <code>60→300s</code> to stop double-processing of slow jobs.</p></div>
+      <div class="chip"><p class="k">compliance</p><p class="v"><code>Memory.forget(user_id)</code> — erases memories + purges pending jobs (GDPR/CCPA).</p></div>
+      <div class="chip"><p class="k">correctness</p><p class="v"><code>from_env_sync()</code> fixes <code>collect_sync</code> loop affinity for Flask/Django.</p></div>
+      <div class="chip"><p class="k">security</p><p class="v">Retrieved memory fenced as untrusted reference data in the prompt; secrets git-ignored.</p></div>
+    </div>
+    <p style="margin-top:24px;font-size:13.5px">Still open (not blockers): fact reconciliation for
+    contradictions, input-size / rate limits, dead-letter alerting, LISTEN reconnect. <code>kind</code>
+    is stored but not yet used by retrieval.</p>
+  </section>
+
+  <footer>user-chat-memory · Postgres + pgvector · hybrid vector + BM25/RRF retrieval · durable in-DB queue</footer>
+</div>

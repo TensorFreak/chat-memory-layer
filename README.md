@@ -138,6 +138,13 @@ All settings come from environment variables (see [`.env.example`](.env.example)
 and the queue tunables (`QUEUE_CONCURRENCY`, `JOB_MAX_ATTEMPTS`,
 `JOB_VISIBILITY_TIMEOUT_S`, `JOB_POLL_INTERVAL_S`).
 
+**Separate providers for embedding vs. extraction.** `OPENAI_API_KEY` /
+`OPENAI_BASE_URL` are the shared defaults. To route the two roles to different
+providers — e.g. a chat-only provider for extraction and real OpenAI for
+embeddings — set `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` and/or
+`EXTRACTION_API_KEY` / `EXTRACTION_BASE_URL`. Any left blank falls back to the
+shared `OPENAI_*`.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) — notably: **keep docs in sync with code**,
